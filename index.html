@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>$HOOD — live board</title>
+<meta name="description" content="Live on-chain board. Price, buys, holders — read directly from Robinhood Chain.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* =========================================================================
+   THE BOARD — an exchange departure-board for a memecoin.
+   Amber phosphor on warm carbon: trading-floor language, not neon-degen.
+   Signature: the tape. Buys print across the top like an exchange ticker.
+   ========================================================================= */
+:root{
+  --carbon:#0c0a07;
+  --board:#151109;
+  --rule:#2e2313;
+  --amber:#ffb02e;
+  --amber-hi:#ffd88a;
+  --up:#3fd67d;
+  --down:#ff5f52;
+  --paper:#efe6d2;
+  --mute:#9a8b6d;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  background:var(--carbon);
+  color:var(--paper);
+  font-family:'IBM Plex Mono',ui-monospace,monospace;
+  -webkit-font-smoothing:antialiased;
+}
+/* faint scanline field — the board is a physical object, lit from within */
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:1;
+  background:repeating-linear-gradient(180deg,rgba(255,176,46,.035) 0 1px,transparent 1px 3px);
+  mix-blend-mode:screen;
+}
+a{color:var(--amber);text-decoration:none}
+.wrap{max-width:1000px;margin:0 auto;padding:0 22px;position:relative;z-index:2}
+
+/* ---------- THE TAPE (signature) ---------- */
+.tape-rail{
+  border-bottom:1px solid var(--rule);
+  background:var(--board);
+  overflow:hidden;white-space:nowrap;
+  position:relative;
+}
+.tape-rail::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg,var(--board) 0%,transparent 8%,transparent 92%,var(--board) 100%);
+}
+.tape-run{
+  display:inline-block;padding:9px 0;
+  animation:roll 42s linear infinite;
+}
+.tape-run .cell{
+  display:inline-block;padding:0 26px;font-size:12px;letter-spacing:.04em;
+  border-right:1px solid var(--rule);
+}
+.tape-run .cell b{color:var(--amber);font-weight:700}
+.tape-run .cell .up{color:var(--up)}
+@keyframes roll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+/* ---------- status strip ---------- */
+.strip{
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+  padding:11px 0;border-bottom:1px solid var(--rule);
+  font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);
+}
+.live{color:var(--up)}
+.live .pip{animation:blink 1.8s steps(1,end) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* ---------- hero: the board face ---------- */
+.face{padding:56px 0 30px;display:grid;grid-template-columns:1fr auto;gap:28px;align-items:end}
+.face .listing{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--mute)}
+.face h1{
+  font-family:'Archivo Black',sans-serif;
+  font-size:clamp(52px,11vw,108px);line-height:.9;letter-spacing:-.02em;
+  color:var(--paper);margin:12px 0 0;
+}
+.face h1 em{font-style:normal;color:var(--amber)}
+.face .full{color:var(--mute);font-size:13px;margin-top:12px;max-width:44ch}
+.quote{text-align:right}
+.quote .px{
+  font-family:'Archivo Black',sans-serif;font-size:clamp(30px,6vw,54px);
+  color:var(--amber);line-height:1;text-shadow:0 0 30px rgba(255,176,46,.3)
+}
+.quote .delta{font-size:14px;margin-top:8px;font-weight:600}
+.quote .delta.up{color:var(--up)}
+.quote .delta.down{color:var(--down)}
+.quote .stamp{font-size:10px;color:var(--mute);letter-spacing:.14em;text-transform:uppercase;margin-top:6px}
+
+/* ---------- stat rack ---------- */
+.rack{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin:34px 0 8px}
+.cellbox{background:var(--board);padding:16px 15px}
+.cellbox .k{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute)}
+.cellbox .v{font-size:19px;font-weight:600;margin-top:7px;color:var(--paper)}
+
+/* ---------- prints (the buy log) ---------- */
+.head{display:flex;justify-content:space-between;align-items:baseline;margin:46px 0 12px;gap:12px;flex-wrap:wrap}
+.head h2{font-family:'Archivo Black',sans-serif;font-size:15px;letter-spacing:.04em}
+.head p{font-size:11px;color:var(--mute)}
+.log{border:1px solid var(--rule);background:var(--board)}
+.log .hdr,.log .row{
+  display:grid;grid-template-columns:74px 1fr 96px 84px;gap:10px;
+  padding:11px 15px;font-size:12.5px;align-items:baseline;
+}
+.log .hdr{
+  color:var(--mute);font-size:9px;letter-spacing:.2em;text-transform:uppercase;
+  border-bottom:1px solid var(--rule);
+}
+.log .row{border-bottom:1px solid rgba(46,35,19,.6)}
+.log .row:last-child{border-bottom:none}
+.log .row .t{color:var(--mute)}
+.log .row .sz{color:var(--amber);font-weight:600}
+.log .row .val{text-align:right}
+.log .row .tx{text-align:right;font-size:11px}
+.log .row.fresh{animation:print 1.4s ease-out}
+@keyframes print{0%{background:rgba(255,176,46,.16)}100%{background:transparent}}
+.log .empty{padding:20px 15px;color:var(--mute);font-size:12.5px}
+@media(max-width:640px){
+  .log .hdr,.log .row{grid-template-columns:60px 1fr 78px;font-size:11.5px}
+  .log .tx{display:none}
+  .face{grid-template-columns:1fr}
+  .quote{text-align:left}
+}
+
+/* ---------- contract ---------- */
+.contract{margin:44px 0 0}
+.contract .k{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);margin-bottom:9px}
+.contract .line{display:flex;gap:9px;flex-wrap:wrap;align-items:stretch}
+.contract code{
+  flex:1;min-width:230px;background:var(--board);border:1px solid var(--rule);
+  padding:12px 14px;font-size:12px;color:var(--amber);word-break:break-all;
+}
+.act{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 64px}
+.btn{
+  display:inline-block;padding:13px 24px;border:1px solid var(--amber);color:var(--amber);
+  font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;
+  letter-spacing:.1em;text-transform:uppercase;background:transparent;cursor:pointer;
+  transition:background .14s,color .14s,box-shadow .14s;
+}
+.btn:hover,.btn:focus-visible{background:var(--amber);color:var(--carbon)}
+.btn.fill{background:var(--amber);color:var(--carbon)}
+.btn.fill:hover{box-shadow:0 0 26px rgba(255,176,46,.5)}
+:focus-visible{outline:2px solid var(--amber-hi);outline-offset:3px}
+
+footer{border-top:1px solid var(--rule);padding:20px 0 44px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:10.5px;color:var(--mute)}
+.banner{
+  background:var(--amber);color:var(--carbon);text-align:center;
+  padding:7px 12px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  position:relative;z-index:3;
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- DEMO BANNER: delete this line for a real client -->
+<div class="banner" id="banner">Demo board — sample data. Point it at a live contract and every number goes real.</div>
+
+<div class="tape-rail"><div class="tape-run" id="tape"></div></div>
+
+<div class="wrap">
+  <div class="strip">
+    <span class="live"><span class="pip">●</span> LIVE · CHAIN 4663 · UNISWAP</span>
+    <span id="block">BLOCK —</span>
+  </div>
+
+  <section class="face">
+    <div>
+      <div class="listing">Robinhood Chain · listed board</div>
+      <h1><em>$</em><span id="sym">HOOD</span></h1>
+      <p class="full" id="name">loading…</p>
+    </div>
+    <div class="quote">
+      <div class="px" id="px">$—</div>
+      <div class="delta" id="delta">—</div>
+      <div class="stamp" id="stamp">last print —</div>
+    </div>
+  </section>
+
+  <div class="rack">
+    <div class="cellbox"><div class="k">Market cap</div><div class="v" id="mcap">—</div></div>
+    <div class="cellbox"><div class="k">Holders</div><div class="v" id="hold">—</div></div>
+    <div class="cellbox"><div class="k">Supply</div><div class="v" id="sup">—</div></div>
+    <div class="cellbox"><div class="k">Buys / hr</div><div class="v" id="rate">—</div></div>
+    <div class="cellbox"><div class="k">ETH</div><div class="v" id="eth">—</div></div>
+  </div>
+
+  <div class="head">
+    <h2>PRINTS</h2>
+    <p>every buy, straight off the pool — nothing in between</p>
+  </div>
+  <div class="log">
+    <div class="hdr"><span>Time</span><span>Size</span><span>Value</span><span class="tx">Tx</span></div>
+    <div id="rows"><div class="empty">listening…</div></div>
+  </div>
+
+  <div class="contract">
+    <div class="k">Contract — check it before you trade</div>
+    <div class="line">
+      <code id="ca">—</code>
+      <button class="btn" id="cp">Copy</button>
+    </div>
+  </div>
+
+  <div class="act">
+    <a class="btn fill" id="buy" href="#" target="_blank" rel="noopener">Trade on Uniswap</a>
+    <a class="btn" id="scan" href="#" target="_blank" rel="noopener">Blockscout</a>
+    <a class="btn" id="tg" href="#" target="_blank" rel="noopener">Telegram</a>
+  </div>
+
+  <footer>
+    <span>Not financial advice. DYOR. Every figure is read live from public chain data.</span>
+    <span>⚡ board by <a href="https://t.me/HoodTrending" target="_blank" rel="noopener">HoodTools</a></span>
+  </footer>
+</div>
+
+<script>
+/* ============================ CONFIG ============================
+   The ONLY block you edit per client. Leave TOKEN as-is to run the
+   demo board with sample prints (great for showing prospects).
+   ⚠️ PUBLIC RPC ONLY — this file is visible to the world. Never paste
+      your Alchemy URL here; it carries a secret key.
+   ================================================================ */
+const CONFIG = {
+  TOKEN:   "DEMO",                                    // ← paste 0x… contract to go live
+  POOL:    "0x0000000000000000000000000000000000000000",
+  RPC:     "https://rpc.mainnet.chain.robinhood.com",
+  EXPLORER:"https://robinhoodchain.blockscout.com",
+  TELEGRAM:"https://t.me/HoodTrending",
+  SWAP_URL:"https://app.uniswap.org/swap?chain=robinhood&outputCurrency={token}",
+  LOOKBACK:3000,
+  REFRESH_MS:15000
+};
+/* ================================================================ */
+
+const DEMO = CONFIG.TOKEN === "DEMO";
+const $ = (id)=>document.getElementById(id);
+const usd = (n)=> n==null||isNaN(n) ? "—" : n>=1e9?"$"+(n/1e9).toFixed(2)+"B":n>=1e6?"$"+(n/1e6).toFixed(2)+"M":n>=1e3?"$"+(n/1e3).toFixed(1)+"K":"$"+n.toFixed(2);
+const amt = (n)=> n>=1e9?(n/1e9).toFixed(2)+"B":n>=1e6?(n/1e6).toFixed(2)+"M":n>=1e3?(n/1e3).toFixed(1)+"K":n.toFixed(2);
+const px  = (n)=> n==null?"$—":n>=0.01?"$"+n.toFixed(4):"$"+n.toFixed(9).replace(/0+$/,"");
+const hhmm= (ms)=> new Date(ms).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const shorten=(a)=> a?a.slice(0,6)+"…"+a.slice(-4):"—";
+
+let meta={symbol:"HOOD",name:"",decimals:18,supply:1e9}, tokenIs0=null, ethUsd=1900, prints=[], prevPx=null;
+
+/* ---------- the tape: prints roll across the rail ---------- */
+function paintTape(){
+  const src = prints.length ? prints.slice(-14) : [];
+  const cells = src.map(p=>`<span class="cell"><b>$${meta.symbol}</b> <span class="up">▲</span> ${p.eth.toFixed(3)} ETH · ${usd(p.eth*ethUsd)}</span>`).join("");
+  // duplicated once so the marquee loops seamlessly at -50%
+  $("tape").innerHTML = cells ? cells + cells : `<span class="cell">waiting for prints…</span>`;
+}
+
+/* ---------- the log ---------- */
+let seen = new Set();
+function paintRows(){
+  const box = $("rows");
+  if(!prints.length){ box.innerHTML = `<div class="empty">no prints in range yet — the board fills as buys land.</div>`; return; }
+  box.innerHTML = prints.slice(-9).reverse().map(p=>{
+    const fresh = !seen.has(p.id); seen.add(p.id);
+    return `<div class="row${fresh && seen.size>9 ? " fresh":""}">
+      <span class="t">${hhmm(p.at)}</span>
+      <span class="sz">${p.eth.toFixed(3)} ETH <span style="color:var(--mute)">→ ${amt(p.tok)} ${meta.symbol}</span></span>
+      <span class="val">${usd(p.eth*ethUsd)}</span>
+      <span class="tx">${p.tx==="demo" ? "—" : `<a href="${CONFIG.EXPLORER}/tx/${p.tx}" target="_blank" rel="noopener">${shorten(p.tx)}</a>`}</span>
+    </div>`;
+  }).join("");
+}
+
+function paintQuote(){
+  if(!prints.length) return;
+  const last = prints[prints.length-1];
+  const p = (last.eth*ethUsd)/last.tok;
+  $("px").textContent = px(p);
+  $("mcap").textContent = usd(p*meta.supply);
+  $("stamp").textContent = "last print " + hhmm(last.at);
+  const hr = prints.filter(x=>Date.now()-x.at < 3600e3).length;
+  $("rate").textContent = hr || prints.length;
+  if(prevPx){
+    const d = ((p-prevPx)/prevPx)*100;
+    const el = $("delta");
+    el.textContent = (d>=0?"▲ +":"▼ ")+d.toFixed(2)+"%";
+    el.className = "delta "+(d>=0?"up":"down");
+  }
+  prevPx = p;
+}
+
+/* ---------- links & copy ---------- */
+function paintStatic(){
+  $("ca").textContent = DEMO ? "0x0000…demo — paste the real contract in CONFIG" : CONFIG.TOKEN;
+  $("buy").href  = DEMO ? "#" : CONFIG.SWAP_URL.replace("{token}",CONFIG.TOKEN);
+  $("scan").href = DEMO ? "#" : CONFIG.EXPLORER+"/token/"+CONFIG.TOKEN;
+  $("tg").href   = CONFIG.TELEGRAM;
+  $("eth").textContent = "$"+ethUsd.toLocaleString();
+}
+$("cp").addEventListener("click",()=>{
+  navigator.clipboard.writeText(DEMO?"demo":CONFIG.TOKEN).then(()=>{
+    $("cp").textContent="Copied"; setTimeout(()=>$("cp").textContent="Copy",1500);
+  });
+});
+
+/* ---------- ETH price (garnish; failure is survivable) ---------- */
+async function loadEth(){
+  try{
+    const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd");
+    const j = await r.json();
+    if(j?.ethereum?.usd){ ethUsd=j.ethereum.usd; $("eth").textContent="$"+ethUsd.toLocaleString(); }
+  }catch{}
+}
+
+/* ================= DEMO MODE: a board that's alive on arrival ================= */
+function runDemo(){
+  meta = {symbol:"HOOD", name:"Demo board — this is what your token's page looks like. Every figure below is wired to real chain data the moment a contract is set.", decimals:18, supply:1_000_000_000};
+  $("sym").textContent = meta.symbol;
+  $("name").textContent = meta.name;
+  $("sup").textContent = amt(meta.supply);
+  $("hold").textContent = (2847).toLocaleString();
+  $("block").textContent = "BLOCK 8,241,700";
+  let base = 0.0000412, blk = 8241700;
+  const tick = ()=>{
+    base *= (1 + (Math.random()-0.45)*0.05);
+    const eth = +(0.02 + Math.random()*Math.random()*2.2).toFixed(4);
+    const tok = (eth*ethUsd)/base;
+    prints.push({id:Math.random(), at:Date.now(), eth, tok, tx:"demo"});
+    if(prints.length>40) prints.shift();
+    blk += Math.floor(3+Math.random()*9);
+    $("block").textContent = "BLOCK "+blk.toLocaleString();
+    paintQuote(); paintRows(); paintTape();
+  };
+  for(let i=0;i<7;i++) tick();
+  setInterval(tick, 4200);
+}
+
+/* ================= LIVE MODE: read the chain ================= */
+async function runLive(){
+  const provider = new ethers.JsonRpcProvider(CONFIG.RPC, 4663, {staticNetwork:true});
+  const erc = new ethers.Contract(CONFIG.TOKEN,[
+    "function symbol() view returns (string)",
+    "function name() view returns (string)",
+    "function decimals() view returns (uint8)",
+    "function totalSupply() view returns (uint256)"
+  ],provider);
+  const pool = new ethers.Contract(CONFIG.POOL,["function token0() view returns (address)"],provider);
+  const V2 = new ethers.Interface(["event Swap(address indexed sender, uint256 amount0In, uint256 amount1In, uint256 amount0Out, uint256 amount1Out, address indexed to)"]);
+  const V3 = new ethers.Interface(["event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)"]);
+  const T2 = V2.getEvent("Swap").topicHash, T3 = V3.getEvent("Swap").topicHash;
+
+  const [symbol,name,decimals,supply,token0] = await Promise.all([
+    erc.symbol(), erc.name(), erc.decimals(), erc.totalSupply(), pool.token0()
+  ]);
+  meta = {symbol, name, decimals:Number(decimals), supply:Number(ethers.formatUnits(supply,decimals))};
+  tokenIs0 = token0.toLowerCase()===CONFIG.TOKEN.toLowerCase();
+  document.title = "$"+symbol+" — live board";
+  $("sym").textContent = symbol;
+  $("name").textContent = name+" — live figures, read directly from Robinhood Chain.";
+  $("sup").textContent = amt(meta.supply);
+
+  // holders come from Blockscout; the RPC alone can't count them
+  try{
+    const r = await fetch(CONFIG.EXPLORER+"/api/v2/tokens/"+CONFIG.TOKEN);
+    const j = await r.json();
+    const h = j.holders_count ?? j.holders;
+    if(h) $("hold").textContent = Number(h).toLocaleString();
+  }catch{}
+
+  const decode = (log)=>{
+    try{
+      if(log.topics[0]===T2){
+        const {args}=V2.parseLog(log);
+        const out = tokenIs0?args.amount0Out:args.amount1Out;
+        const inn = tokenIs0?args.amount1In :args.amount0In;
+        if(inn>0n && out>0n) return {ethIn:inn, tokOut:out};
+      } else if(log.topics[0]===T3){
+        const {args}=V3.parseLog(log);
+        const t = tokenIs0?args.amount0:args.amount1;
+        const w = tokenIs0?args.amount1:args.amount0;
+        if(t<0n && w>0n) return {ethIn:w, tokOut:-t};
+      }
+    }catch{}
+    return null;
+  };
+
+  async function refresh(){
+    try{
+      const latest = await provider.getBlockNumber();
+      $("block").textContent = "BLOCK "+latest.toLocaleString();
+      const logs = await provider.getLogs({
+        address:CONFIG.POOL, topics:[[T2,T3]],
+        fromBlock:Math.max(0,latest-CONFIG.LOOKBACK), toBlock:latest
+      });
+      const next=[];
+      for(const log of logs){
+        const b = decode(log);
+        if(!b) continue;
+        next.push({
+          id:log.transactionHash+log.logIndex,
+          at:Date.now(), // block timestamps cost an extra call per print; wall-clock is close enough for a tape
+          eth:Number(ethers.formatEther(b.ethIn)),
+          tok:Number(ethers.formatUnits(b.tokOut, meta.decimals)),
+          tx:log.transactionHash
+        });
+      }
+      if(next.length){ prints = next; paintQuote(); paintRows(); paintTape(); }
+    }catch(e){ console.error("refresh:",e.message); }
+  }
+  await refresh();
+  setInterval(refresh, CONFIG.REFRESH_MS);
+}
+
+/* ---------- boot ---------- */
+(async()=>{
+  paintStatic();
+  await loadEth();
+  setInterval(loadEth, 5*60*1000);
+  if(DEMO){ runDemo(); }
+  else{
+    $("banner").remove();
+    try{ await runLive(); }
+    catch(e){
+      $("name").textContent = "Couldn't load this token — check TOKEN and POOL in the CONFIG block.";
+      console.error(e);
+    }
+  }
+})();
+</script>
+</body>
+</html>
